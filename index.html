@@ -39,6 +39,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:10px;padd
 #toast{position:absolute;left:50%;bottom:16px;transform:translate(-50%,20px);max-width:calc(100% - 24px);padding:12px 18px;border-radius:14px;font-weight:700;font-size:clamp(17px,4.4vw,22px);text-align:center;background:var(--amber);color:#1a1205;opacity:0;transition:.25s;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}#toast.good{background:var(--lime);color:#10140a}#toast.bad{background:var(--red);color:#fff}
 #stat{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:10px 16px;border-radius:14px;font-weight:700;font-size:clamp(15px,4vw,19px);text-align:center;background:rgba(11,13,16,.84);color:var(--cyan);box-shadow:0 0 0 1px rgba(63,216,247,.4) inset;opacity:0;transition:opacity .2s;pointer-events:none}
+#dbg{position:absolute;left:12px;top:158px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);background:rgba(11,13,16,.7);padding:4px 9px;border-radius:8px;display:none}
+#dbg.on{display:block}
 #stat.on{opacity:1}#stat.ok{color:var(--lime);box-shadow:0 0 0 1px rgba(200,245,60,.5) inset}
 #cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:rgba(6,8,10,.82)}
 #cover h2{margin:0 0 8px;font-size:clamp(26px,6vw,40px);line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
@@ -135,6 +137,7 @@ td.ok{color:var(--lime)}td.warn{color:var(--amber)}td.bad{color:var(--red)}
     <div class="hud tl"><div class="big" id="repN">0</div><div class="sub" id="repL">повторений</div></div>
     <div class="hud tr"><div class="big" id="spd">0.00</div><div class="sub" id="spdL">м/с · скорость</div></div>
     <div id="score"></div>
+    <div id="dbg"></div>
     <div id="stat" aria-live="polite"></div>
     <div id="toast"></div>
     <div id="cover"><div>
@@ -190,7 +193,7 @@ const hi=(v,a,b)=>v>=a?'ok':v>=b?'warn':'bad';
  agg проверки: deep — в рабочей точке, top — в исходном положении, max/min/range — за повторение, ecc — время опускания. */
 const EX=[
  {id:'squat',name:'Присед',pose:'stand',tempo:3,joint:'kn',tr:'hp',line:1,m:knee,rest:155,deep:110,conc:2,
-  hint:'Телефон сбоку на уровне пояса, 2–3 м от тебя. Всё тело в кадре, от головы до стоп.',
+  hint:'Телефон сбоку, 2–3 м от тебя. Пол, стул или стол подойдут, высота не важна: главное, чтобы всё тело от головы до стоп было в кадре.',
   live:[['Угол в колене',knee,'°'],['Наклон корпуса',J=>Math.abs(lean(J)),'°'],['Таз от колена',J=>cm(J.hp.y-J.kn.y,J),' см']],
   checks:[
    {n:'Глубина: колено около 90°',agg:'deep',v:knee,u:'°',g:v=>lo(v,100,110),tip:'Садись глубже'},
@@ -198,7 +201,7 @@ const EX=[
    {n:'Ноги выпрямлены вверху',agg:'max',v:knee,u:'°',g:v=>hi(v,165,155),tip:'Выпрямляйся до конца'},
    {n:'Опускание',agg:'ecc',u:' с',g:v=>hi(v,1,.6),tip:'Опускайся медленнее'}]},
  {id:'pushup',name:'Отжимания',pose:'floor',tempo:3,joint:'el',tr:'sh',m:elb,rest:150,deep:105,conc:2,
-  hint:'Строго боком, 2 м. Телефон на высоте корпуса (стул или стопка книг, 30–40 см), объектив ровно, без наклона. Встань в упор и замри, пока не услышишь «поехали».',
+  hint:'Строго боком, 2–2,5 м. Телефон можно поставить на пол или на стол, высота не важна: главное, чтобы всё тело от головы до стоп было в кадре. Встань в упор и замри, пока не услышишь «поехали».',
   live:[['Угол в локте',elb,'°'],['Линия тела',body,'°']],
   checks:[
    {n:'Глубина: локоть около 90°',agg:'deep',v:elb,u:'°',g:v=>lo(v,100,110),tip:'Опускайся ниже'},
@@ -369,7 +372,7 @@ async function start(){
   say('Поехали',1);requestAnimationFrame(loop);
 }
 function stop(){
-  running=false;saveSet();cueStop();ready=false;setStat('');try{speechSynthesis.cancel()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  running=false;saveSet();cueStop();ready=false;setStat('');$('#dbg').classList.remove('on');try{speechSynthesis.cancel()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   try{wakeLock&&wakeLock.release()}catch(e){}
   $('#go').textContent='Начать';$('#go').classList.remove('stop');setCover();showSummary();
 }
@@ -415,6 +418,7 @@ function loop(){
     if(prevTr&&dt>0){const v=Math.hypot(c.x-prevTr.x,c.y-prevTr.y)/dt/100;spd+=(Math.min(v,4)-spd)*.45}prevTr=c;
     trail.push({x:p.x,y:p.y});if(trail.length>90)trail.shift()}
   draw(J,W,H,mir);
+  if(now-lastDbg>200){lastDbg=now;updateDbg(J)}
   if(!ready){setupStep(J,now);return}
   if(J.vis<.4){if(!lowSince)lowSince=now;if(now-lowSince>4000){setReady(false);return}if(now-lastUi>2500){toast('Тебя плохо видно');lastUi=now}return}
   lowSince=0;
@@ -422,6 +426,15 @@ function loop(){
   if(now-lastUi>150){lastUi=now;renderLive(J);$('#spd').textContent=spd.toFixed(2);
     if(ex.hold){$('#repN').textContent=S.hold.good.toFixed(0);$('#repL').textContent='сек в правильной позиции';renderChecks()}
     else{$('#repN').textContent=S.reps.length;$('#repL').textContent='повторений'}}
+}
+
+/* диагностика: главный угол сразу в двух вариантах — видно, считается ли 3D и чем он отличается от 2D */
+let lastDbg=0;
+function updateDbg(J){
+  const T={el:['sh','el','wr'],kn:['hp','kn','an'],hp:ex.hold?['sh','hp','an']:['sh','hp','kn']}[ex.joint],el=$('#dbg');
+  const a2=ang(J[T[0]],J[T[1]],J[T[2]]),a3=J.w?ang3(J.w[T[0]],J.w[T[1]],J.w[T[2]]):null;
+  el.textContent=(a3==null?'3D: нет данных':'3D '+Math.round(a3)+'°')+' · 2D '+Math.round(a2)+'° · считаю по '+(use3d&&a3!=null?'3D':'2D');
+  el.classList.add('on');
 }
 
 /* ---------- «встань и замри»: счёт начинается, только когда ты в исходной позе ---------- */
