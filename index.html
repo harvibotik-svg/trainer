@@ -38,10 +38,10 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:10px;padd
 #score.on{opacity:1;transform:none}
 #toast{position:absolute;left:50%;bottom:16px;transform:translate(-50%,20px);max-width:calc(100% - 24px);padding:12px 18px;border-radius:14px;font-weight:700;font-size:clamp(17px,4.4vw,22px);text-align:center;background:var(--amber);color:#1a1205;opacity:0;transition:.25s;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}#toast.good{background:var(--lime);color:#10140a}#toast.bad{background:var(--red);color:#fff}
-#stat{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:10px 16px;border-radius:14px;font-weight:700;font-size:clamp(15px,4vw,19px);text-align:center;background:rgba(11,13,16,.84);color:var(--cyan);box-shadow:0 0 0 1px rgba(63,216,247,.4) inset;opacity:0;transition:opacity .2s;pointer-events:none}
-#dbg{position:absolute;left:12px;top:158px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);background:rgba(11,13,16,.7);padding:4px 9px;border-radius:8px;display:none}
-#dbg.on{display:block}
-#stat.on{opacity:1}#stat.ok{color:var(--lime);box-shadow:0 0 0 1px rgba(200,245,60,.5) inset}
+#statBar{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:10px 16px;border-radius:14px;font-weight:700;font-size:clamp(15px,4vw,19px);text-align:center;background:rgba(11,13,16,.84);color:var(--cyan);box-shadow:0 0 0 1px rgba(63,216,247,.4) inset;opacity:0;transition:opacity .2s;pointer-events:none}
+#angDiag{position:absolute;left:12px;top:158px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);background:rgba(11,13,16,.7);padding:4px 9px;border-radius:8px;display:none}
+#angDiag.on{display:block}
+#statBar.on{opacity:1}#statBar.ok{color:var(--lime);box-shadow:0 0 0 1px rgba(200,245,60,.5) inset}
 #cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:rgba(6,8,10,.82)}
 #cover h2{margin:0 0 8px;font-size:clamp(26px,6vw,40px);line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
 #cover p{margin:0 auto 18px;color:var(--mute);max-width:36ch}
@@ -137,8 +137,8 @@ td.ok{color:var(--lime)}td.warn{color:var(--amber)}td.bad{color:var(--red)}
     <div class="hud tl"><div class="big" id="repN">0</div><div class="sub" id="repL">повторений</div></div>
     <div class="hud tr"><div class="big" id="spd">0.00</div><div class="sub" id="spdL">м/с · скорость</div></div>
     <div id="score"></div>
-    <div id="dbg"></div>
-    <div id="stat" aria-live="polite"></div>
+    <div id="angDiag"></div>
+    <div id="statBar" aria-live="polite"></div>
     <div id="toast"></div>
     <div id="cover"><div>
       <div id="guide"></div>
@@ -372,7 +372,7 @@ async function start(){
   say('Поехали',1);requestAnimationFrame(loop);
 }
 function stop(){
-  running=false;saveSet();cueStop();ready=false;setStat('');$('#dbg').classList.remove('on');try{speechSynthesis.cancel()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  running=false;saveSet();cueStop();ready=false;setStat('');$('#angDiag').classList.remove('on');try{speechSynthesis.cancel()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   try{wakeLock&&wakeLock.release()}catch(e){}
   $('#go').textContent='Начать';$('#go').classList.remove('stop');setCover();showSummary();
 }
@@ -431,14 +431,14 @@ function loop(){
 /* диагностика: главный угол сразу в двух вариантах — видно, считается ли 3D и чем он отличается от 2D */
 let lastDbg=0;
 function updateDbg(J){
-  const T={el:['sh','el','wr'],kn:['hp','kn','an'],hp:ex.hold?['sh','hp','an']:['sh','hp','kn']}[ex.joint],el=$('#dbg');
+  const T={el:['sh','el','wr'],kn:['hp','kn','an'],hp:ex.hold?['sh','hp','an']:['sh','hp','kn']}[ex.joint],el=$('#angDiag');
   const a2=ang(J[T[0]],J[T[1]],J[T[2]]),a3=J.w?ang3(J.w[T[0]],J.w[T[1]],J.w[T[2]]):null;
   el.textContent=(a3==null?'3D: нет данных':'3D '+Math.round(a3)+'°')+' · 2D '+Math.round(a2)+'° · считаю по '+(use3d&&a3!=null?'3D':'2D');
   el.classList.add('on');
 }
 
 /* ---------- «встань и замри»: счёт начинается, только когда ты в исходной позе ---------- */
-function setStat(t,k){const el=$('#stat');
+function setStat(t,k){const el=$('#statBar');
   if(!t){el.className='';statMsg='';return}
   el.textContent=t;el.className='on '+(k||'');
   const now=performance.now();
