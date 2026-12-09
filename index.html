@@ -680,8 +680,8 @@ const PRESET=[ // 0=Пн … 6=Вс. Силовые: Пн, Ср, Сб (3 тяж�
 ];
 /* ---------- инвентарь и веса ---------- */
 const EQ={curl:'db',ohp:'db',lunge:'db',bench:'bb',dead:'bb',squat:'bb'}; // db: гантель в каждой руке, bb: штанга, собранная из гантелей
-const PKG={curl:10,ohp:12.5,lunge:10,squat:40,dead:40,bench:30}; // стартовые веса «на глаз», подкрути под себя
-const getEq=()=>({plates:'8x1.25, 8x2.5, 4x5',bar:7.5,handle:2.5,...store.get('equip',{})});
+const PKG={curl:12.5,ohp:12.5,lunge:12.5,squat:42.5,dead:42.5,bench:32.5}; // стартовые веса «на глаз» под блины 20×2,5 кг, подкрути под себя
+const getEq=()=>({plates:'20x2.5',bar:7.5,handle:2.5,...store.get('equip',{})});
 const fmtW=w=>String(+(+w).toFixed(2)).replace('.',',');
 function parsePlates(s){const m=[];String(s).replace(/(\d+)\s*[xх×*]\s*(\d+(?:[.,]\d+)?)/gi,(_,n,w)=>{m.push({w:+w.replace(',','.'),n:+n});return''});return m.filter(p=>p.w>0&&p.n>0).sort((a,b)=>b.w-a.w)}
 function loadPlan(id,kg){
@@ -691,7 +691,7 @@ function loadPlan(id,kg){
   if(need<1e-9)return {ok:true,txt:`${lead}, без блинов`};
   let left=need/2;const out=[];
   for(const p of parsePlates(q.plates)){const m=Math.min(Math.floor(left/p.w+1e-9),Math.floor(p.n/2/u));if(m>0){out.push(m+'×'+fmtW(p.w));left-=m*p.w}}
-  if(left>1e-6)return {ok:false,txt:`${lead}: блинов не хватает или нет такой комбинации. Максимум ${fmtW(base+(need/2-left)*2)} кг`};
+  if(left>1e-6)return {ok:false,txt:`${lead}: из твоих блинов так не собрать. Ближайший вес ниже: ${fmtW(base+(need/2-left)*2)} кг`};
   return {ok:true,txt:`${lead}. На каждый конец ${t==='db'?'ручки':'грифа'}: ${out.join(' + ')}`};
 }
 const progOk=(id,it)=>{ // прошлая тренировка с этим весом выполнена полностью и чисто → пора прибавить
@@ -761,7 +761,7 @@ function renderMe(){
   <h3>Профиль</h3><div class="fld"><label>Рост, см<input id="pHt" type="number" inputmode="numeric" value="${+ht}"></label><label>Вес, кг<input id="pWt" type="number" inputmode="decimal" step="0.1" value="${P.wt||''}"></label><label>Возраст<input id="pAge" type="number" inputmode="numeric" value="${P.age||''}"></label><label>Цель<select id="pGoal">${goals.map(g=>`<option value="${esc(g)}"${P.goal===g?' selected':''}>${g||'не выбрана'}</option>`).join('')}</select></label></div>
   <button class="btn pri" data-act="saveProf" style="margin-top:10px;width:100%">Сохранить профиль и записать вес</button>
   <div class="sub" style="margin-top:10px;white-space:normal">Вес: ${wTxt}</div>${spark}
-  <h3>Инвентарь (блины, гриф)</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Блины пиши как «количество x вес»: 8x1.25, 8x2.5, 4x5 (это 20 блинов, 50 кг). Ручка и гриф считаются в весе вместе с замками.</div>
+  <h3>Инвентарь (блины, гриф)</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Блины пиши как «количество x вес»: 20x2.5 (20 блинов, 50 кг). Если докупишь другие, добавь через запятую, например 20x2.5, 4x5. Ручка и гриф считаются в весе вместе с замками.</div>
   <div class="fld"><label>Блины<input id="eqP" type="text" value="${esc(getEq().plates)}"></label><label>Ручка гантели, кг<input id="eqH" type="number" inputmode="decimal" step="0.5" value="${+getEq().handle}"></label><label>Гриф из гантелей, кг<input id="eqB" type="number" inputmode="decimal" step="0.5" value="${+getEq().bar}"></label></div>
   <button class="btn" data-act="saveEq" style="margin-top:10px;width:100%">Сохранить инвентарь</button>
   <h3>Эта неделя</h3><div class="stats"><div>Подходов<b>${wl.length}</b></div><div>Повторений<b>${reps}</b></div><div>Средняя оценка<b>${avg}</b></div></div>
@@ -806,6 +806,7 @@ $('#impF').addEventListener('change',async e=>{const f=e.target.files[0];e.targe
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#me').classList.remove('on');$('#sum').classList.remove('on')}});
 
 if(!Object.values(getPlan()).some(a=>Array.isArray(a)&&a.length))store.set('plan',presetPlan());
+if(store.get('kgv',1)<2){const old={curl:10,ohp:12.5,lunge:10,squat:40,dead:40,bench:30},pl=getPlan();Object.values(pl).forEach(a=>Array.isArray(a)&&a.forEach(x=>{if(EQ[x.ex]&&x.kg===old[x.ex])x.kg=PKG[x.ex]}));store.set('plan',pl);store.set('kgv',2)}
 {const pl=getPlan();let ch=0;Object.values(pl).forEach(a=>Array.isArray(a)&&a.forEach(x=>{if(EQ[x.ex]&&!x.kg&&PKG[x.ex]){x.kg=PKG[x.ex];ch=1}}));if(ch)store.set('plan',pl)}
 resetSet();setCover();renderToday();
 }
