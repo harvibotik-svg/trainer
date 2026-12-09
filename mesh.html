@@ -74,7 +74,7 @@ async function load(){
   const src=`https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_V}/dist/ort.webgpu.min.mjs`;
   ort=await import(src);
   ort.env.wasm.wasmPaths=`https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_V}/dist/`;ort.env.wasm.numThreads=1;
-  L('WebGPU в браузере: '+(navigator.gpu?'есть':'НЕТ'));
+  L('WebGPU в браузере: '+(navigator.gpu?'есть':'НЕТ, иду через WASM (процессор)'));
   L('Качаю модель '+mdl+'…');
   const b1=await fetchBuf(HF+`instanthmr-${mdl}.onnx`,'модель');
   const is=meta(b1,'image_size'),cf=meta(b1,'cliff_focal');
@@ -85,12 +85,12 @@ async function load(){
   const bin=atob(mf),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
   faces=new Int32Array(bytes.buffer,0,bytes.length>>2);L('Треугольников в сетке: '+(faces.length/3));
   const mk=async(buf,name)=>{
-    for(const e of (ep==='webgpu'?['webgpu','wasm']:['wasm'])){
+    for(const e of (ep==='webgpu'&&navigator.gpu?['webgpu','wasm']:['wasm'])){
       try{const t=performance.now();const s=await ort.InferenceSession.create(buf,{executionProviders:[e],graphOptimizationLevel:'all'});L(`${name}: ${e}, старт ${(performance.now()-t).toFixed(0)} мс`);return s}
       catch(err){L(`${name} на ${e} не вышло: ${(err&&err.message||err).toString().slice(0,160)}`)}
     }throw new Error(name+': не удалось создать сессию');
   };
-  sMain=await mk(b1,'сеть');sBody=await mk(b2,'тело');
+  sMain=await mk(new Uint8Array(b1),'сеть');sBody=await mk(new Uint8Array(b2),'тело');
   L('входы сети: '+sMain.inputNames.join(',')+' | выходы: '+sMain.outputNames.join(','));
   L('входы тела: '+sBody.inputNames.join(',')+' | выходы: '+sBody.outputNames.join(','));
   L('Загружаю детектор человека (MediaPipe)…');
