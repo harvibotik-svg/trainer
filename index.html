@@ -88,8 +88,14 @@ aside{display:flex;flex-direction:column;gap:10px}
 .ic[aria-pressed=false] svg{stroke:var(--mute)}
 .ht{height:54px;display:flex;align-items:center;gap:6px;padding:0 12px;border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line) inset;color:var(--mute);font-size:14px}
 .ht input{width:58px;height:38px;border:0;border-radius:10px;background:var(--card2);text-align:center;font-size:16px;font-weight:700}
-#sum,#me{position:fixed;inset:0;z-index:20;background:rgba(5,7,9,.86);display:none;overflow:auto;padding:max(16px,env(safe-area-inset-top)) 12px 24px}
-#sum.on,#me.on{display:block}
+#sum,#me,#task{position:fixed;inset:0;z-index:20;background:rgba(5,7,9,.86);display:none;overflow:auto;padding:max(16px,env(safe-area-inset-top)) 12px 24px}
+#task{z-index:25;background:rgba(5,7,9,.97)}
+#sum.on,#me.on,#task.on{display:block}
+.tk{text-align:center;padding-top:6vh}.tk h2{margin:0 0 6px;font-size:26px}.tk .how{color:var(--mute);font-size:15px;line-height:1.45;margin:10px auto 18px;max-width:34em;white-space:normal}
+.tk .big{font-size:96px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:14px 0;color:var(--lime)}
+.tk .ph{font-size:18px;font-weight:700;color:var(--mute)}.tk .go{width:100%;max-width:420px;margin:8px auto;display:block;flex:none}
+.tk .btn{width:100%;max-width:420px;margin:8px auto;display:block}
+.dayok{color:var(--lime);font-weight:700;font-size:14px;margin:4px 0 0}
 .tdy{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;border-radius:12px;background:var(--card2);padding:10px 12px;margin-bottom:6px;font-weight:700;cursor:pointer;text-align:left}
 .tdy em{font-style:normal;color:var(--mute);font-weight:600;white-space:nowrap}.tdy.ok em{color:var(--lime)}
 .sheet h3{margin:22px 0 10px;font-size:15px;color:var(--mute);font-weight:700}
@@ -154,7 +160,7 @@ td.ok{color:var(--lime)}td.warn{color:var(--amber)}td.bad{color:var(--red)}
     <section class="card"><h3>Сейчас</h3><div class="live" id="live"></div></section>
     <section class="card"><div class="rowh"><h3 id="ckT">Проверки повторения</h3><h3 id="ckS"></h3></div><ul class="checks" id="checks"></ul></section>
     <section class="card"><h3>Подход</h3><div class="chips" id="chips"><span class="sub">Повторения появятся здесь</span></div><div class="stats" id="stats"></div></section>
-    <section class="card"><h3>Сегодня по плану</h3><div id="todayB"></div></section>
+    <section class="card"><h3 id="todayH">Сегодня по плану</h3><div id="todayB"></div></section>
     <section class="card hint"><h3>Как поставить телефон</h3><p id="hint"></p></section>
   </aside>
 </main>
@@ -168,6 +174,7 @@ td.ok{color:var(--lime)}td.warn{color:var(--amber)}td.bad{color:var(--red)}
 </div>
 <div id="sum" role="dialog" aria-modal="true" aria-labelledby="sumT"><div class="sheet" id="sheet"></div></div>
 <div id="me" role="dialog" aria-modal="true" aria-label="Профиль, план и история"><div class="sheet" id="meSheet"></div></div>
+<div id="task" role="dialog" aria-modal="true" aria-label="Задание"><div class="sheet" id="taskSheet"></div></div>
 <input type="file" id="impF" accept="application/json,.json" hidden>
 
 <script type="module">
@@ -603,6 +610,58 @@ const wdToday=()=>(new Date().getDay()+6)%7;
 const DAYS=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'],SD=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
 const getLog=()=>store.get('log',[]),getPlan=()=>store.get('plan',{}),getW=()=>store.get('weights',[]),getProf=()=>store.get('profile',{});
 const exById=id=>EX.find(e=>e.id===id);
+/* задания без камеры: таймер + голос; подход засчитывается всегда, даже если сделал криво или не до конца */
+const TASKS=[
+ {id:'t_dog',name:'Собака мордой вниз',kind:'hold',v:40,how:'Упор лёжа, таз уводишь вверх и назад, спина прямая, пятки тянешь к полу. Дыши ровно.'},
+ {id:'t_fold',name:'Складка стоя',kind:'hold',v:40,how:'Ноги вместе, наклон вперёд, колени чуть мягкие, голова и руки висят. Тянись, но без боли.'},
+ {id:'t_child',name:'Поза ребёнка',kind:'hold',v:45,how:'Колени на пол, таз к пяткам, руки вытянуты вперёд, лоб на пол. Расслабь спину.'},
+ {id:'t_pigeon',name:'Голубь (растяжка бедра)',kind:'hold',v:40,how:'Одна голень вперёд поперёк, вторая нога назад, таз к полу. Это одна сторона: потом смени сторону отдельным подходом.'},
+ {id:'t_cobra',name:'Кобра',kind:'hold',v:30,how:'Лёжа на животе, ладони под плечами, грудь вверх на прямых руках или локтях. Плечи вниз от ушей.'},
+ {id:'t_twist',name:'Скручивание лёжа',kind:'hold',v:30,how:'Лёжа на спине, колени вбок на пол, плечи прижаты, взгляд в другую сторону. Одна сторона на подход.'},
+ {id:'t_deep',name:'Глубокий присед «азиатский»',kind:'hold',v:45,how:'Ноги чуть шире плеч, сядь в самый низ с пятками на полу, ладони перед грудью, спина ровная.'},
+ {id:'t_hollow',name:'Лодочка (hollow)',kind:'hold',v:30,how:'Лёжа на спине, поясница прижата к полу, ноги и плечи оторваны, руки вперёд или за голову.'},
+ {id:'t_crab',name:'Мостик-краб',kind:'hold',v:30,how:'Сидя, руки сзади ладонями на пол, подними таз так, чтобы тело стало «столиком». Живот вверх.'},
+ {id:'t_wall',name:'Стойка на руках у стены',kind:'hold',v:20,how:'Лицом к стене, руки в 20–30 см от стены, зайди ногами по стене вверх. Страховка: пол вокруг свободен. Без техники тоже засчитаю.'},
+ {id:'t_pike',name:'Пайк-отжимания',kind:'reps',v:8,how:'Таз вверх «домиком», голова вниз между рук к полу и обратно. Это подводка к стойке на руках.'},
+ {id:'t_bridge',name:'Ягодичный мостик',kind:'reps',v:15,how:'Лёжа на спине, стопы у таза, подними таз до прямой линии плечи-колени, пауза сверху на секунду.'},
+ {id:'t_catcow',name:'Кошка-корова',kind:'reps',v:12,how:'На четвереньках: выгни спину вверх, потом прогни вниз. Медленно, на вдох-выдох.'},
+ {id:'t_circ',name:'Круги руками и плечами',kind:'reps',v:15,how:'Большие круги прямыми руками вперёд, потом назад. Разминка плеч.'}
+];
+const taskById=id=>TASKS.find(t=>t.id===id),itemById=id=>exById(id)||taskById(id),isHold=e=>!!(e&&(e.hold||e.kind==='hold'));
+const PRESET=[ // 0=Пн … 6=Вс. Силовые: Пн, Ср, Сб (3 тяжёлых дня); остальные лёгкие
+ [{ex:'curl',sets:4,reps:10},{ex:'ohp',sets:4,reps:10},{ex:'pushup',sets:4,reps:12},{ex:'plank',sets:3,reps:45}],
+ [{ex:'t_catcow',sets:2,reps:12},{ex:'t_dog',sets:3,reps:40},{ex:'t_pigeon',sets:4,reps:40},{ex:'t_child',sets:2,reps:45}],
+ [{ex:'squat',sets:4,reps:15},{ex:'lunge',sets:3,reps:10},{ex:'dead',sets:3,reps:10},{ex:'plank',sets:3,reps:45}],
+ [{ex:'t_circ',sets:2,reps:15},{ex:'t_deep',sets:3,reps:45},{ex:'t_cobra',sets:3,reps:30},{ex:'t_twist',sets:4,reps:30}],
+ [{ex:'t_pike',sets:3,reps:8},{ex:'t_wall',sets:4,reps:20},{ex:'t_hollow',sets:3,reps:30},{ex:'t_crab',sets:3,reps:30}],
+ [{ex:'pushup',sets:4,reps:15},{ex:'curl',sets:4,reps:12},{ex:'ohp',sets:3,reps:10},{ex:'squat',sets:3,reps:15}],
+ [{ex:'t_fold',sets:3,reps:40},{ex:'t_bridge',sets:3,reps:15},{ex:'t_dog',sets:2,reps:40},{ex:'t_child',sets:2,reps:60}]
+];
+function streak(){const ds=new Set(getLog().map(x=>x.d));let n=0,d=new Date();if(!ds.has(dkey(d)))d.setDate(d.getDate()-1);while(ds.has(dkey(d))){n++;d.setDate(d.getDate()-1)}return n}
+/* экран задания: вступление → 5 с подготовка → подход → отдых → … → итог */
+let TK=null,TKt=0;const TK_REST=25;
+function openTask(id){const t=taskById(id);if(!t)return;const it=(getPlan()[wdToday()]||[]).find(p=>p.ex===id);
+  TK={t,sets:it?+it.sets:3,v:it?+it.reps:t.v,i:0,done:0,ph:'intro',t0:0,last:null};unlockSpeech();$('#task').classList.add('on');clearInterval(TKt);TKt=setInterval(tkTick,200);tkRender()}
+function tkClose(){clearInterval(TKt);TK=null;$('#task').classList.remove('on');renderToday()}
+function tkSet(ph){TK.ph=ph;TK.t0=performance.now();TK.last=null;tkRender();if(ph==='prep')say('Приготовься',true);if(ph==='rest')say('Отдых',true)}
+function tkLog(sec){const t=TK.t,e={ex:t.id,tk:1,t:Date.now(),d:dkey()};if(isHold(t))e.h=Math.round(sec);else e.n=TK.v;
+  const L=getLog();L.push(e);store.set('log',L.slice(-2000));TK.done++}
+function tkDone(sec){tkLog(sec);TK.i++;if(TK.i>=TK.sets){TK.ph='fin';say('Задание выполнено',true);tkRender()}else tkSet('rest')}
+function tkTick(){if(!TK)return;const s=(performance.now()-TK.t0)/1000,e=$('#tkBig');let big='';
+  if(TK.ph==='prep'){const l=Math.ceil(5-s);if(l!==TK.last){TK.last=l;if(l>0&&l<=3)say(String(l),true)}if(s>=5){say('Поехали',true);tkSet('run');return}big=l}
+  else if(TK.ph==='run'){if(isHold(TK.t)){const l=Math.ceil(TK.v-s);if(l!==TK.last){TK.last=l;if(l>0&&l<=3)say(String(l),true);else if(l>0&&l%10===0)say('осталось '+l,true)}if(s>=TK.v){tkDone(TK.v);return}big=l+' с'}else big=Math.floor(s)+' с'}
+  else if(TK.ph==='rest'){const l=Math.ceil(TK_REST-s);if(s>=TK_REST){tkSet('prep');return}big=l}
+  if(e)e.textContent=big}
+function tkRender(){const t=TK.t,h=isHold(t),pl=h?`${TK.v} с`:`${TK.v} повт.`,hd=`<h2>${esc(t.name)}</h2><div class="ph">Подход ${Math.min(TK.i+1,TK.sets)} из ${TK.sets} · ${pl}</div>`;let b;
+  if(TK.ph==='intro')b=`${hd}<p class="how">${esc(t.how)}</p><p class="how">Засчитывается каждый подход, даже если вышло неидеально. Камера тут не нужна: ставь телефон где удобно, веди себя по таймеру и голосу.</p><button class="go" data-tk="start">Начать</button><button class="btn" data-tk="quit">Назад</button>`;
+  else if(TK.ph==='prep')b=`${hd}<div class="big" id="tkBig">5</div><div class="ph">Приготовься</div><button class="btn" data-tk="quit">Выйти</button>`;
+  else if(TK.ph==='run')b=`${hd}<div class="big" id="tkBig">${h?TK.v+' с':'0 с'}</div><div class="ph">${h?'Держи':'Делай повторения'}</div><button class="go" data-tk="done">${h?'Закончить досрочно (засчитаю)':'Подход сделан'}</button><button class="btn" data-tk="quit">Выйти</button>`;
+  else if(TK.ph==='rest')b=`${hd}<div class="big" id="tkBig">${TK_REST}</div><div class="ph">Отдых · засчитано подходов: ${TK.done}</div><button class="btn" data-tk="skip">Пропустить отдых</button><button class="btn" data-tk="quit">Закончить</button>`;
+  else b=`<div class="tk-fin"><h2>${esc(t.name)}</h2><div class="big" style="font-size:64px">✓</div><div class="ph">Засчитано подходов: ${TK.done} из ${TK.sets}</div><button class="go" data-tk="quit">Готово</button></div>`;
+  $('#taskSheet').innerHTML=`<div class="tk">${b}</div>`}
+$('#task').addEventListener('click',e=>{const b=e.target.closest('[data-tk]');if(!b||!TK)return;const a=b.dataset.tk;
+  if(a==='start')tkSet('prep');else if(a==='skip')tkSet('prep');else if(a==='quit')tkClose();
+  else if(a==='done'){const s=(performance.now()-TK.t0)/1000;tkDone(isHold(TK.t)?Math.min(TK.v,s):0)}});
 function saveSet(){ // подход сохраняется автоматически при «Стоп», «Новый подход» и смене упражнения
   if(!S||S.saved)return;let e;
   if(ex.hold){const h=S.hold;if(h.total<3)return;e={ex:ex.id,sec:Math.round(h.good),tot:Math.round(h.total),q:Math.round(h.good/h.total*100)}}
@@ -612,12 +671,15 @@ function saveSet(){ // подход сохраняется автоматиче�
   e.t=Date.now();e.d=dkey();const L=getLog();L.push(e);store.set('log',L.slice(-2000));S.saved=true;renderToday();
 }
 function renderToday(){
-  const items=getPlan()[wdToday()]||[],log=getLog().filter(x=>x.d===dkey()),h=$('#todayB');
+  const items=(getPlan()[wdToday()]||[]).filter(it=>itemById(it.ex)),log=getLog().filter(x=>x.d===dkey()),h=$('#todayB');
+  const strong=items.some(it=>exById(it.ex));$('#todayH').textContent=DAYS[wdToday()]+(items.length?' · '+(strong?'силовой день':'лёгкий день'):'');
   if(!items.length){h.innerHTML='<p class="sub" style="white-space:normal;margin:0">На сегодня в плане пусто. Значок человека внизу → «План недели».</p>';return}
-  h.innerHTML=items.map(it=>{const e=exById(it.ex);if(!e)return'';const done=log.filter(x=>x.ex===it.ex).length;
-    return `<button class="tdy ${done>=it.sets?'ok':''}" data-ex="${e.id}"><span>${esc(e.name)}</span><em>${done}/${it.sets} подх. · ${it.reps}${e.hold?' с':' повт.'}</em></button>`}).join('');
+  const all=items.every(it=>log.filter(x=>x.ex===it.ex).length>=it.sets),sk=streak();
+  h.innerHTML=items.map(it=>{const e=itemById(it.ex),done=log.filter(x=>x.ex===it.ex).length;
+    return `<button class="tdy ${done>=it.sets?'ok':''}" data-ex="${e.id}"><span>${esc(e.name)}${e.kind?' <small style="color:var(--mute)">· таймер</small>':''}</span><em>${done}/${it.sets} подх. · ${it.reps}${isHold(e)?' с':' повт.'}</em></button>`}).join('')
+   +(all?`<p class="dayok">День закрыт ✓</p>`:'')+(sk?`<p class="sub" style="margin:6px 0 0">Серия: ${sk} ${sk%10===1&&sk!==11?'день':(sk%10>=2&&sk%10<=4&&(sk<10||sk>20))?'дня':'дней'} подряд</p>`:'');
 }
-$('#todayB').addEventListener('click',e=>{const b=e.target.closest('.tdy');if(b)selectEx(b.dataset.ex)});
+$('#todayB').addEventListener('click',e=>{const b=e.target.closest('.tdy');if(!b)return;if(taskById(b.dataset.ex))openTask(b.dataset.ex);else selectEx(b.dataset.ex)});
 
 function renderMe(){
   const P=getProf(),W=getW(),plan=getPlan(),L=getLog(),ht=store.get('ht',175);
@@ -628,9 +690,10 @@ function renderMe(){
   if(W.length){const last=W[W.length-1].kg,d0=last-W[0].kg;wTxt=last+' кг'+(W.length>1?` (${d0>0?'+':''}${d0.toFixed(1)} с начала)`:'')}
   if(wv.length>1){const a=Math.min(...wv),r=(Math.max(...wv)-a)||1;spark=`<svg viewBox="0 0 200 50" style="width:100%;height:60px" aria-hidden="true"><polyline fill="none" stroke="#3fd8f7" stroke-width="2.5" stroke-linejoin="round" points="${wv.map((y,i)=>`${(i*200/(wv.length-1)).toFixed(1)},${(46-(y-a)/r*42).toFixed(1)}`).join(' ')}"/></svg>`}
   const byD={};L.slice(-300).forEach(x=>(byD[x.d]=byD[x.d]||[]).push(x));
-  const hist=Object.keys(byD).sort().reverse().slice(0,14).map(d=>`<div class="dh">${d.slice(8)}.${d.slice(5,7)}</div>`+byD[d].map(x=>{const e=exById(x.ex);
+  const hist=Object.keys(byD).sort().reverse().slice(0,14).map(d=>`<div class="dh">${d.slice(8)}.${d.slice(5,7)}</div>`+byD[d].map(x=>{const e=itemById(x.ex);
+    if(x.tk)return `<div>${esc(e?e.name:x.ex)}: ${x.h!=null?x.h+' с':x.n+' повт. (по твоему слову)'}</div>`;
     return `<div>${esc(e?e.name:x.ex)}: ${x.sec!=null?`${x.sec} с, качество ${x.q}%`:`${x.n} повт.${x.nl!=null?` (Л ${x.nl} · П ${x.nr})`:''} · оценка ${x.avg}${x.loss?` · −${x.loss}% скорости`:''}`}</div>`}).join('')).join('')||'<p class="sub" style="white-space:normal">Пока пусто. Сделай подход и нажми «Стоп»: он сохранится сам.</p>';
-  const planH=DAYS.map((nm,d)=>{const it=plan[d]||[];return `<div class="day"><b>${nm}</b>${it.map((p,i)=>{const e=exById(p.ex);return e?`<div class="pi"><span>${esc(e.name)} · ${+p.sets}×${+p.reps}${e.hold?' с':''}</span><button data-act="del" data-d="${d}" data-i="${i}" aria-label="Удалить">×</button></div>`:''}).join('')}<div class="pe"><select id="pe${d}" aria-label="Упражнение">${EX.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select><input id="ps${d}" type="number" inputmode="numeric" min="1" max="10" value="3" aria-label="Подходы"><input id="pr${d}" type="number" inputmode="numeric" min="1" max="300" value="10" aria-label="Повторы или секунды"><button class="btn" data-act="add" data-d="${d}" aria-label="Добавить">+</button></div></div>`}).join('');
+  const planH=DAYS.map((nm,d)=>{const it=plan[d]||[];return `<div class="day"><b>${nm}</b>${it.map((p,i)=>{const e=itemById(p.ex);return e?`<div class="pi"><span>${esc(e.name)} · ${+p.sets}×${+p.reps}${isHold(e)?' с':''}</span><button data-act="del" data-d="${d}" data-i="${i}" aria-label="Удалить">×</button></div>`:''}).join('')}<div class="pe"><select id="pe${d}" aria-label="Упражнение"><optgroup label="Силовые (камера считает и проверяет)">${EX.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('')}</optgroup><optgroup label="Лёгкие и необычные (таймер и голос)">${TASKS.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('')}</optgroup></select><input id="ps${d}" type="number" inputmode="numeric" min="1" max="10" value="3" aria-label="Подходы"><input id="pr${d}" type="number" inputmode="numeric" min="1" max="300" value="10" aria-label="Повторы или секунды"><button class="btn" data-act="add" data-d="${d}" aria-label="Добавить">+</button></div></div>`}).join('');
   const goals=['','Форма и здоровье','Похудеть','Набрать массу','Сила'];
   $('#meSheet').innerHTML=`<h2>Профиль и журнал</h2>
   <h3>Профиль</h3><div class="fld"><label>Рост, см<input id="pHt" type="number" inputmode="numeric" value="${+ht}"></label><label>Вес, кг<input id="pWt" type="number" inputmode="decimal" step="0.1" value="${P.wt||''}"></label><label>Возраст<input id="pAge" type="number" inputmode="numeric" value="${P.age||''}"></label><label>Цель<select id="pGoal">${goals.map(g=>`<option value="${esc(g)}"${P.goal===g?' selected':''}>${g||'не выбрана'}</option>`).join('')}</select></label></div>
@@ -638,7 +701,7 @@ function renderMe(){
   <div class="sub" style="margin-top:10px;white-space:normal">Вес: ${wTxt}</div>${spark}
   <h3>Эта неделя</h3><div class="stats"><div>Подходов<b>${wl.length}</b></div><div>Повторений<b>${reps}</b></div><div>Средняя оценка<b>${avg}</b></div></div>
   <div class="wk">${dts.map((d,i)=>`<div><i style="height:${byDay[i]/mx*100}%"></i><span>${SD[d.getDay()]}</span></div>`).join('')}</div>
-  <h3>План недели</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Упражнение, подходы, повторения (для планки — секунды).</div>${planH}
+  <h3>План недели</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Силовых дня три (Пн, Ср, Сб), остальные лёгкие: растяжка, йога, стойки. Для упражнений на время вместо повторов секунды.</div><button class="btn" data-act="preset" style="width:100%;margin-bottom:10px">Загрузить мою недельную программу (заменит план)</button>${planH}
   <h3>История</h3><div class="hl">${hist}</div>
   <h3>Настройки</h3><div class="fld"><label>Расчёт углов<select id="pA3d"><option value="1"${use3d?' selected':''}>3D (меньше зависит от ракурса)</option><option value="0"${use3d?'':' selected'}>2D (по картинке)</option></select></label><label>Допуск по технике<select id="pTol"><option value="0.5"${TOLF===.5?' selected':''}>Строго</option><option value="1"${TOLF===1?' selected':''}>Обычно</option><option value="1.5"${TOLF===1.5?' selected':''}>Свободно (+5° запаса)</option></select></label></div>
   <h3>Данные</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Всё хранится только в этом браузере на этом устройстве. Если очистишь браузер, история пропадёт, поэтому иногда делай экспорт.</div>
@@ -658,12 +721,13 @@ $('#me').addEventListener('click',e=>{
     store.set('profile',P);openMe(keep);toast('Профиль сохранён','good');return}
   if(a==='add'){const sets=Math.min(10,Math.max(1,+$('#ps'+d).value||3)),reps=Math.min(300,Math.max(1,+$('#pr'+d).value||10)),pl=getPlan();
     (pl[d]=pl[d]||[]).push({ex:$('#pe'+d).value,sets,reps});store.set('plan',pl);openMe(keep);renderToday();return}
+  if(a==='preset'){if(!confirm('Заменить текущий план недели готовой программой?'))return;const pl={};PRESET.forEach((d,i)=>pl[i]=d.map(x=>({...x})));store.set('plan',pl);openMe(keep);renderToday();toast('Программа загружена','good');return}
   if(a==='del'){const pl=getPlan();if(pl[d])pl[d].splice(+b.dataset.i,1);store.set('plan',pl);openMe(keep);renderToday();return}
   if(a==='export'){const data={v:1,ht:store.get('ht',175),profile:getProf(),weights:getW(),plan:getPlan(),log:getLog()};
     const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));l.download='trainer-'+dkey()+'.json';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),2000);return}
   if(a==='import'){$('#impF').click()}
 });
-$('#me').addEventListener('change',e=>{if(e.target.id==='pTol'){TOLF=+e.target.value;store.set('tol',TOLF);zv={};toast('Допуск изменён','good')}if(e.target.id==='pA3d'){use3d=e.target.value==='1';store.set('a3d',use3d);sm3={};toast(use3d?'Углы: 3D':'Углы: 2D','good')}});
+$('#me').addEventListener('change',e=>{if(/^pe\d$/.test(e.target.id)){const t=taskById(e.target.value),x=exById(e.target.value);$('#pr'+e.target.id.slice(2)).value=t?t.v:(x&&x.hold?45:10)}if(e.target.id==='pTol'){TOLF=+e.target.value;store.set('tol',TOLF);zv={};toast('Допуск изменён','good')}if(e.target.id==='pA3d'){use3d=e.target.value==='1';store.set('a3d',use3d);sm3={};toast(use3d?'Углы: 3D':'Углы: 2D','good')}});
 $('#impF').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const o=JSON.parse(await f.text());
     if(!o||typeof o!=='object'||Array.isArray(o))throw 0;
@@ -673,6 +737,7 @@ $('#impF').addEventListener('change',async e=>{const f=e.target.files[0];e.targe
     openMe();renderToday();toast('Данные загружены','good')}catch(err){toast('Не получилось прочитать файл','bad')}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#me').classList.remove('on');$('#sum').classList.remove('on')}});
 
+if(!Object.values(getPlan()).some(a=>Array.isArray(a)&&a.length)){const pl={};PRESET.forEach((d,i)=>pl[i]=d.map(x=>({...x})));store.set('plan',pl)}
 resetSet();setCover();renderToday();
 }
 </script>
