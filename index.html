@@ -379,7 +379,7 @@ async function loadModel(){
   const V='0.10.14';
   const {PoseLandmarker,FilesetResolver}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/vision_bundle.mjs`);
   const fs=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/wasm`);
-  const opt=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minTrackingConfidence:.5});
+  const opt=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',delegate:d},runningMode:'VIDEO',numPoses:1,outputSegmentationMasks:true,minPoseDetectionConfidence:.5,minTrackingConfidence:.5});
   try{lm=await PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){lm=await PoseLandmarker.createFromOptions(fs,opt('CPU'))}
 }
 async function startCam(){
@@ -441,7 +441,7 @@ function loop(){
   let res;try{res=lm.detectForVideo(video,now)}catch(e){return}
   const L=res.landmarks&&res.landmarks[0];
   if(!L){if(!lostSince)lostSince=now;if(ready&&now-lostSince>5000)setReady(false);if(!ready)setStat('Не вижу тебя: встань в кадр целиком');return}
-  lostSince=0;
+  lostSince=0;try{updateSil(res,L,W,H)}catch(e){SIL=null}
   const WLd=res.worldLandmarks&&res.worldLandmarks[0];let J,J2=null,Ja=null,Jb=null;
   if(ex.bi){Ja=build(L,W,H,WLd,'l');Jb=build(L,W,H,WLd,'r');if(Ja.vis>=Jb.vis){J=Ja;J2=Jb}else{J=Jb;J2=Ja}}else J=build(L,W,H,WLd);
   curJ2=J2;
@@ -560,8 +560,49 @@ function drawZones(J,X,u,armsOnly){
       ctx.strokeText(nm,mx,my);ctx.fillStyle=s==='bad'?'#ff5d6c':'#ffb547';ctx.fillText(nm,mx,my);ctx.textAlign='start'}
   }
 }
+/* ---------- контур тела по маске сегментации (как на референсе) ---------- */
+let sil=store.get('sil',1),SIL=null,silN=0;
+function updateSil(res,L,W,H){
+  const ms=res.segmentationMasks;if(!ms||!ms.length)return;
+  try{
+    if(!sil){SIL=null;return}
+    if(silN++&1)return; // маска считается через кадр: это экономит процессор
+    const m=ms[0],w=m.width,h=m.height,a=m.getAsFloat32Array(),sx=W/w,sy=H/h,st=Math.max(2,Math.round(h/160)),rows=[];
+    for(let y=0;y<h;y+=st){const o=y*w;let l=-1,r=-1;
+      for(let x=0;x<w;x+=2)if(a[o+x]>.5){l=x;break}
+      if(l<0)continue;
+      for(let x=w-1;x>=l;x-=2)if(a[o+x]>.5){r=x;break}
+      if(r>=l)rows.push({y:y*sy,l:l*sx,r:r*sx})}
+    if(rows.length<8){SIL=null;return}
+    const sm=rows.map((q,i)=>{let l=0,r=0,n=0;for(let j=Math.max(0,i-2);j<=Math.min(rows.length-1,i+2);j++){l+=rows[j].l;r+=rows[j].r;n++}return {y:q.y,l:l/n,r:r/n}});
+    const o={rows:sm,t:performance.now(),back:null};
+    // кривая спины: только если стоишь боком. Спина = край маски с той стороны, куда НЕ смотрит нос
+    const sY=(L[11].y+L[12].y)/2*H,hY=(L[23].y+L[24].y)/2*H,nx=L[0].x*W,hx=(L[23].x+L[24].x)/2*W,tl=hY-sY;
+    if(tl>H*.1&&Math.abs(nx-hx)>.12*tl){
+      const dir=nx<hx?'r':'l',pts=sm.filter(q=>q.y>=sY&&q.y<=hY);
+      if(pts.length>=4){const a0=pts[0],a1=pts[pts.length-1];let mx=0;
+        for(const q of pts){const cx=a0[dir]+(a1[dir]-a0[dir])*(q.y-a0.y)/((a1.y-a0.y)||1);mx=Math.max(mx,Math.abs(q[dir]-cx))}
+        o.back={pts:pts.map(q=>({x:q[dir],y:q.y})),pct:mx/tl*100}}}
+    SIL=o;
+  }finally{ms.forEach(m=>{try{m.close()}catch(e){}})}
+}
+function drawSil(X,u){
+  if(!sil||!SIL||performance.now()-SIL.t>700)return;
+  ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+  ctx.strokeStyle='rgba(63,216,247,.85)';ctx.lineWidth=2.5*u;ctx.shadowColor='rgba(63,216,247,.8)';ctx.shadowBlur=8*u;
+  for(const k of['l','r']){ctx.beginPath();SIL.rows.forEach((r,i)=>{const x=X({x:r[k]});i?ctx.lineTo(x,r.y):ctx.moveTo(x,r.y)});ctx.stroke()}
+  ctx.shadowBlur=0;
+  const b=SIL.back;
+  if(b){const c=b.pct<8?'#c8f53c':b.pct<14?'#ffb547':'#ff5d6c';
+    ctx.strokeStyle=c;ctx.lineWidth=6*u;ctx.beginPath();b.pts.forEach((p,i)=>i?ctx.lineTo(X(p),p.y):ctx.moveTo(X(p),p.y));ctx.stroke();
+    const p=b.pts[Math.floor(b.pts.length/2)],txt='Спина: изгиб '+Math.round(b.pct)+'%';
+    ctx.font=`800 ${22*u}px Onest,sans-serif`;ctx.textAlign='start';const tw=ctx.measureText(txt).width,bx=X(p)+14*u,by=p.y-14*u;
+    ctx.fillStyle='rgba(11,13,16,.8)';ctx.fillRect(bx-6*u,by-22*u,tw+12*u,30*u);ctx.fillStyle=c;ctx.fillText(txt,bx,by)}
+  ctx.restore();
+}
 function draw(J,W,H,mir,J2){
   const X=p=>mir?W-p.x:p.x,u=Math.max(W,H)/900;
+  drawSil(X,u);
   const seg=(a,b,c,w)=>{ctx.strokeStyle=c;ctx.lineWidth=w*u;ctx.beginPath();ctx.moveTo(X(a),a.y);ctx.lineTo(X(b),b.y);ctx.stroke()};
   ctx.lineCap='round';
   drawZones(J,X,u);if(J2)drawZones(J2,X,u,true);
@@ -703,7 +744,7 @@ function renderMe(){
   <div class="wk">${dts.map((d,i)=>`<div><i style="height:${byDay[i]/mx*100}%"></i><span>${SD[d.getDay()]}</span></div>`).join('')}</div>
   <h3>План недели</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Силовых дня три (Пн, Ср, Сб), остальные лёгкие: растяжка, йога, стойки. Для упражнений на время вместо повторов секунды.</div><button class="btn" data-act="preset" style="width:100%;margin-bottom:10px">Загрузить мою недельную программу (заменит план)</button>${planH}
   <h3>История</h3><div class="hl">${hist}</div>
-  <h3>Настройки</h3><div class="fld"><label>Расчёт углов<select id="pA3d"><option value="1"${use3d?' selected':''}>3D (меньше зависит от ракурса)</option><option value="0"${use3d?'':' selected'}>2D (по картинке)</option></select></label><label>Допуск по технике<select id="pTol"><option value="0.5"${TOLF===.5?' selected':''}>Строго</option><option value="1"${TOLF===1?' selected':''}>Обычно</option><option value="1.5"${TOLF===1.5?' selected':''}>Свободно (+5° запаса)</option></select></label></div>
+  <h3>Настройки</h3><div class="fld"><label>Расчёт углов<select id="pA3d"><option value="1"${use3d?' selected':''}>3D (меньше зависит от ракурса)</option><option value="0"${use3d?'':' selected'}>2D (по картинке)</option></select></label><label>Контур тела<select id="pSil"><option value="1"${sil?' selected':''}>Включён</option><option value="0"${sil?'':' selected'}>Выключен</option></select></label><label>Допуск по технике<select id="pTol"><option value="0.5"${TOLF===.5?' selected':''}>Строго</option><option value="1"${TOLF===1?' selected':''}>Обычно</option><option value="1.5"${TOLF===1.5?' selected':''}>Свободно (+5° запаса)</option></select></label></div>
   <h3>Данные</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Всё хранится только в этом браузере на этом устройстве. Если очистишь браузер, история пропадёт, поэтому иногда делай экспорт.</div>
   <div style="display:flex;gap:8px"><button class="btn" data-act="export" style="flex:1">Экспорт</button><button class="btn" data-act="import" style="flex:1">Импорт</button></div>
   <button class="close" data-act="close">Закрыть</button>`;
@@ -727,7 +768,7 @@ $('#me').addEventListener('click',e=>{
     const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));l.download='trainer-'+dkey()+'.json';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),2000);return}
   if(a==='import'){$('#impF').click()}
 });
-$('#me').addEventListener('change',e=>{if(/^pe\d$/.test(e.target.id)){const t=taskById(e.target.value),x=exById(e.target.value);$('#pr'+e.target.id.slice(2)).value=t?t.v:(x&&x.hold?45:10)}if(e.target.id==='pTol'){TOLF=+e.target.value;store.set('tol',TOLF);zv={};toast('Допуск изменён','good')}if(e.target.id==='pA3d'){use3d=e.target.value==='1';store.set('a3d',use3d);sm3={};toast(use3d?'Углы: 3D':'Углы: 2D','good')}});
+$('#me').addEventListener('change',e=>{if(e.target.id==='pSil'){sil=+e.target.value;store.set('sil',sil);SIL=null;toast(sil?'Контур тела включён':'Контур тела выключен','good')}if(/^pe\d$/.test(e.target.id)){const t=taskById(e.target.value),x=exById(e.target.value);$('#pr'+e.target.id.slice(2)).value=t?t.v:(x&&x.hold?45:10)}if(e.target.id==='pTol'){TOLF=+e.target.value;store.set('tol',TOLF);zv={};toast('Допуск изменён','good')}if(e.target.id==='pA3d'){use3d=e.target.value==='1';store.set('a3d',use3d);sm3={};toast(use3d?'Углы: 3D':'Углы: 2D','good')}});
 $('#impF').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const o=JSON.parse(await f.text());
     if(!o||typeof o!=='object'||Array.isArray(o))throw 0;
