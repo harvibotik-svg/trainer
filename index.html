@@ -38,6 +38,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:10px;padd
 #score.on{opacity:1;transform:none}
 #toast{position:absolute;left:50%;bottom:16px;transform:translate(-50%,20px);max-width:calc(100% - 24px);padding:12px 18px;border-radius:14px;font-weight:700;font-size:clamp(17px,4.4vw,22px);text-align:center;background:var(--amber);color:#1a1205;opacity:0;transition:.25s;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}#toast.good{background:var(--lime);color:#10140a}#toast.bad{background:var(--red);color:#fff}
+#stat{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:10px 16px;border-radius:14px;font-weight:700;font-size:clamp(15px,4vw,19px);text-align:center;background:rgba(11,13,16,.84);color:var(--cyan);box-shadow:0 0 0 1px rgba(63,216,247,.4) inset;opacity:0;transition:opacity .2s;pointer-events:none}
+#stat.on{opacity:1}#stat.ok{color:var(--lime);box-shadow:0 0 0 1px rgba(200,245,60,.5) inset}
 #cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:rgba(6,8,10,.82)}
 #cover h2{margin:0 0 8px;font-size:clamp(26px,6vw,40px);line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
 #cover p{margin:0 auto 18px;color:var(--mute);max-width:36ch}
@@ -133,6 +135,7 @@ td.ok{color:var(--lime)}td.warn{color:var(--amber)}td.bad{color:var(--red)}
     <div class="hud tl"><div class="big" id="repN">0</div><div class="sub" id="repL">повторений</div></div>
     <div class="hud tr"><div class="big" id="spd">0.00</div><div class="sub" id="spdL">м/с · скорость</div></div>
     <div id="score"></div>
+    <div id="stat" aria-live="polite"></div>
     <div id="toast"></div>
     <div id="cover"><div>
       <div id="guide"></div>
@@ -172,7 +175,10 @@ const deg=r=>r*180/Math.PI;
 const ang=(a,b,c)=>{const x1=a.x-b.x,y1=a.y-b.y,x2=c.x-b.x,y2=c.y-b.y;const d=Math.hypot(x1,y1)*Math.hypot(x2,y2)||1;return deg(Math.acos(Math.max(-1,Math.min(1,(x1*x2+y1*y2)/d))))};
 const vdev=(lo,hi)=>deg(Math.atan2(Math.abs(hi.x-lo.x),lo.y-hi.y));
 const cm=(px,J)=>px*J.s;
-const elb=J=>ang(J.sh,J.el,J.wr), knee=J=>ang(J.hp,J.kn,J.an), hip=J=>ang(J.sh,J.hp,J.kn), body=J=>ang(J.sh,J.hp,J.an);
+/* углы в суставах: по 3D-точкам MediaPipe (метры) — почти не зависят от высоты и наклона камеры; если 3D нет — по 2D-картинке */
+const ang3=(a,b,c)=>{const x1=a.x-b.x,y1=a.y-b.y,z1=a.z-b.z,x2=c.x-b.x,y2=c.y-b.y,z2=c.z-b.z;const d=Math.hypot(x1,y1,z1)*Math.hypot(x2,y2,z2)||1;return deg(Math.acos(Math.max(-1,Math.min(1,(x1*x2+y1*y2+z1*z2)/d))))};
+const A=(J,a,b,c)=>use3d&&J.w?ang3(J.w[a],J.w[b],J.w[c]):ang(J[a],J[b],J[c]);
+const elb=J=>A(J,'sh','el','wr'), knee=J=>A(J,'hp','kn','an'), hip=J=>A(J,'sh','hp','kn'), body=J=>A(J,'sh','hp','an'), knee2=J=>A(J,'hp2','kn2','an2');
 const lean=J=>deg(Math.atan2((J.sh.x-J.hp.x)*J.dir,J.hp.y-J.sh.y)); // + вперёд, − назад
 const barMf=J=>cm(Math.abs(J.wr.x-J.mf.x),J);
 const lo=(v,a,b)=>v<=a?'ok':v<=b?'warn':'bad';
@@ -192,7 +198,7 @@ const EX=[
    {n:'Ноги выпрямлены вверху',agg:'max',v:knee,u:'°',g:v=>hi(v,165,155),tip:'Выпрямляйся до конца'},
    {n:'Опускание',agg:'ecc',u:' с',g:v=>hi(v,1,.6),tip:'Опускайся медленнее'}]},
  {id:'pushup',name:'Отжимания',pose:'floor',tempo:3,joint:'el',tr:'sh',m:elb,rest:150,deep:105,conc:2,
-  hint:'Телефон на полу сбоку, 1,5–2 м. В кадре от головы до стоп.',
+  hint:'Строго боком, 2 м. Телефон на высоте корпуса (стул или стопка книг, 30–40 см), объектив ровно, без наклона. Встань в упор и замри, пока не услышишь «поехали».',
   live:[['Угол в локте',elb,'°'],['Линия тела',body,'°']],
   checks:[
    {n:'Глубина: локоть около 90°',agg:'deep',v:elb,u:'°',g:v=>lo(v,100,110),tip:'Опускайся ниже'},
@@ -224,11 +230,11 @@ const EX=[
    {n:'Штанга близко к ногам внизу',agg:'deep',v:barMf,u:' см',g:v=>lo(v,6,12),tip:'Штанга ближе к ногам'},
    {n:'Без перегиба назад вверху',agg:'top',v:J=>Math.max(0,-lean(J)),u:'°',g:v=>lo(v,6,12),tip:'Не отклоняйся назад вверху'},
    {n:'Опускание под контролем',agg:'ecc',u:' с',g:v=>hi(v,.8,.4),tip:'Контролируй опускание'}]},
- {id:'lunge',name:'Выпады',pose:'stand',joint:'kn',tr:'hp',m:J=>Math.min(knee(J),ang(J.hp2,J.kn2,J.an2)),rest:155,deep:115,conc:2,
+ {id:'lunge',name:'Выпады',pose:'stand',joint:'kn',tr:'hp',m:J=>Math.min(knee(J),knee2(J)),rest:155,deep:115,conc:2,
   hint:'Телефон сбоку, 2–3 м, всё тело в кадре. Шагай вдоль камеры.',
-  live:[['Переднее колено',J=>Math.min(knee(J),ang(J.hp2,J.kn2,J.an2)),'°'],['Наклон корпуса',J=>Math.abs(lean(J)),'°']],
+  live:[['Переднее колено',J=>Math.min(knee(J),knee2(J)),'°'],['Наклон корпуса',J=>Math.abs(lean(J)),'°']],
   checks:[
-   {n:'Глубина: колено около 90°',agg:'deep',v:J=>Math.min(knee(J),ang(J.hp2,J.kn2,J.an2)),u:'°',g:v=>lo(v,98,110),tip:'Опускайся ниже'},
+   {n:'Глубина: колено около 90°',agg:'deep',v:J=>Math.min(knee(J),knee2(J)),u:'°',g:v=>lo(v,98,110),tip:'Опускайся ниже'},
    {n:'Корпус вертикально',agg:'deep',v:J=>Math.abs(lean(J)),u:'°',g:v=>lo(v,12,22),tip:'Держи корпус ровнее'},
    {n:'Опускание',agg:'ecc',u:' с',g:v=>hi(v,.8,.5),tip:'Опускайся медленнее'}]},
  {id:'pull',name:'Подтягивания',pose:'hang',joint:'el',tr:'sh',m:elb,rest:145,deep:95,conc:1,
@@ -269,13 +275,14 @@ const guideSvg=k=>`<svg viewBox="0 0 320 190" aria-hidden="true"><rect class="fr
 let ex=EX.find(e=>e.id===store.get('ex','squat'))||EX[0];
 let lm=null,stream=null,running=false,facing=store.get('facing','environment'),voiceOn=store.get('voice',true);
 let S,viewRep=null,lastUi=0,lastVidT=-1,prevT=0,trail=[],sm={},smV=null,torso=null,dirMem=1,spd=0,prevTr=null,lostSince=0,lastSpeak=0,wakeLock=null;
+let ready=false,steadySince=0,lowSince=0,statMsg='',statSince=0,statSaid=false,lastStatSay=0,use3d=store.get('a3d',true),sm3={};
 const cv=$('#cv'),ctx=cv.getContext('2d'),video=document.createElement('video');
 video.playsInline=true;video.muted=true;video.setAttribute('playsinline','');
 $('#ht').value=store.get('ht',175);
 $('#voice').setAttribute('aria-pressed',voiceOn);
 
 function newWin(){return {agg:{},ext:null,extV:null,extT:0,top:null,topV:null,tLeave:0,tEnd:0,sp:[]}}
-function resetSet(){cueStop();S={st:'rest',reps:[],w:newWin(),hold:{good:0,total:0,bad:0}};viewRep=null;trail=[];smV=null;renderAll()}
+function resetSet(){cueStop();ready=false;steadySince=0;S={st:'rest',reps:[],w:newWin(),hold:{good:0,total:0,bad:0}};viewRep=null;trail=[];smV=null;renderAll()}
 
 /* ---------- интерфейс ---------- */
 $('#tabs').innerHTML=EX.map(e=>`<button class="tab" role="tab" data-id="${e.id}" aria-selected="${e===ex}">${e.name}</button>`).join('');
@@ -362,7 +369,7 @@ async function start(){
   say('Поехали',1);requestAnimationFrame(loop);
 }
 function stop(){
-  running=false;saveSet();cueStop();try{speechSynthesis.cancel()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  running=false;saveSet();cueStop();ready=false;setStat('');try{speechSynthesis.cancel()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   try{wakeLock&&wakeLock.release()}catch(e){}
   $('#go').textContent='Начать';$('#go').classList.remove('stop');setCover();showSummary();
 }
@@ -374,18 +381,22 @@ $('#reset').addEventListener('click',()=>{saveSet();resetSet();toast('Новый
 
 /* ---------- кадр ---------- */
 const IDX={l:{sh:11,el:13,wr:15,hp:23,kn:25,an:27,ft:31},r:{sh:12,el:14,wr:16,hp:24,kn:26,an:28,ft:32}};
-function build(L,W,H){
+function build(L,W,H,WL){
   const vis=i=>L[i].visibility??1;
   const sc=s=>Object.values(IDX[s]).reduce((a,i)=>a+vis(i),0);
   const side=sc('l')>=sc('r')?'l':'r',o=side==='l'?'r':'l';
   const P=(k,i)=>{const x=L[i].x*W,y=L[i].y*H,p=sm[k];const a=.55;const q=p?{x:p.x+(x-p.x)*a,y:p.y+(y-p.y)*a}:{x,y};sm[k]=q;return q};
   const J={};for(const k in IDX[side])J[k]=P(k,IDX[side][k]);
   J.hp2=P('hp2',IDX[o].hp);J.kn2=P('kn2',IDX[o].kn);J.an2=P('an2',IDX[o].an);J.nose=P('nose',0);
+  if(WL){const Q=(k,i)=>{const p=WL[i],q=sm3[k];const n=q?{x:q.x+(p.x-q.x)*.55,y:q.y+(p.y-q.y)*.55,z:q.z+(p.z-q.z)*.55}:{x:p.x,y:p.y,z:p.z};sm3[k]=n;return n};
+    J.w={};for(const k of ['sh','el','wr','hp','kn','an'])J.w[k]=Q(k,IDX[side][k]);J.w.hp2=Q('hp2',IDX[o].hp);J.w.kn2=Q('kn2',IDX[o].kn);J.w.an2=Q('an2',IDX[o].an)}
+  J.sw=Math.abs(L[11].x-L[12].x)*W;
   J.mf={x:(J.an.x+J.ft.x)/2,y:(J.an.y+J.ft.y)/2};
   const dx=J.ft.x-J.an.x;if(Math.abs(dx)>4)dirMem=Math.sign(dx);J.dir=dirMem;
   const tp=Math.hypot(J.sh.x-J.hp.x,J.sh.y-J.hp.y);torso=torso?torso+(tp-torso)*.05:tp;
   J.s=(+$('#ht').value||175)*.3/(torso||1);
   J.vis=Math.min(...['sh','el','wr','hp','kn','an'].map(k=>vis(IDX[side][k])));
+  J.v={};for(const k of ['sh','el','wr','hp','kn','an'])J.v[k]=vis(IDX[side][k]);J.tp=tp;
   return J;
 }
 function loop(){
@@ -397,19 +408,46 @@ function loop(){
   ctx.save();if(mir){ctx.translate(W,0);ctx.scale(-1,1)}ctx.drawImage(video,0,0,W,H);ctx.restore();
   let res;try{res=lm.detectForVideo(video,now)}catch(e){return}
   const L=res.landmarks&&res.landmarks[0];
-  if(!L){if(now-lostSince>1500&&lostSince){toast('Не вижу тебя в кадре')}if(!lostSince)lostSince=now;return}
+  if(!L){if(!lostSince)lostSince=now;if(ready&&now-lostSince>5000)setReady(false);if(!ready)setStat('Не вижу тебя: встань в кадр целиком');return}
   lostSince=0;
-  const J=build(L,W,H);
+  const J=build(L,W,H,res.worldLandmarks&&res.worldLandmarks[0]);
   if(ex.tr&&J.vis>.4){const p=J[ex.tr],c={x:cm(p.x,J),y:cm(p.y,J)};
     if(prevTr&&dt>0){const v=Math.hypot(c.x-prevTr.x,c.y-prevTr.y)/dt/100;spd+=(Math.min(v,4)-spd)*.45}prevTr=c;
     trail.push({x:p.x,y:p.y});if(trail.length>90)trail.shift()}
   draw(J,W,H,mir);
-  if(J.vis<.45){if(now-lastUi>1500){toast('Встань так, чтобы тело было видно целиком');lastUi=now}return}
+  if(!ready){setupStep(J,now);return}
+  if(J.vis<.4){if(!lowSince)lowSince=now;if(now-lowSince>4000){setReady(false);return}if(now-lastUi>2500){toast('Тебя плохо видно');lastUi=now}return}
+  lowSince=0;
   ex.hold?holdStep(J,dt):repStep(J,t);
   if(now-lastUi>150){lastUi=now;renderLive(J);$('#spd').textContent=spd.toFixed(2);
     if(ex.hold){$('#repN').textContent=S.hold.good.toFixed(0);$('#repL').textContent='сек в правильной позиции';renderChecks()}
     else{$('#repN').textContent=S.reps.length;$('#repL').textContent='повторений'}}
 }
+
+/* ---------- «встань и замри»: счёт начинается, только когда ты в исходной позе ---------- */
+function setStat(t,k){const el=$('#stat');
+  if(!t){el.className='';statMsg='';return}
+  el.textContent=t;el.className='on '+(k||'');
+  const now=performance.now();
+  if(t!==statMsg){statMsg=t;statSince=now;statSaid=false}
+  else if(!statSaid&&k!=='ok'&&now-statSince>3000&&now-lastStatSay>10000){statSaid=true;lastStatSay=now;say(t,1)}
+}
+function startLike(J){const v=ex.m(J);if(ex.hold)return body(J)>=165;return ex.rest>ex.deep?v>=ex.rest-10:v<=ex.rest+12}
+function setupStep(J,now){
+  let msg='';
+  if(J.vis<.5){const g=(a,b)=>Math.min(J.v[a],J.v[b]);
+    msg=g('kn','an')<.5?'Не видно ног: отодвинь телефон':g('el','wr')<.5?'Не видно рук':'Встань так, чтобы тело было видно целиком'}
+  else if(ex.pose!=='hang'&&J.sw>.6*J.tp)msg='Повернись боком к камере';
+  else if(!startLike(J))msg=ex.hold?'Прими позу планки':'Прими исходное положение и замри';
+  else if(spd>.3)msg='Замри на секунду';
+  if(msg){steadySince=0;setStat(msg);return}
+  if(!steadySince)steadySince=now;
+  setStat('Держи позу…','ok');
+  if(now-steadySince>1200)setReady(true);
+}
+function setReady(v){ready=v;steadySince=0;lowSince=0;
+  if(v){setStat('');toast('Отлично, поехали!','good');say('Отлично. Поехали',1);smV=null}
+  else setStat('Встань в исходное положение')}
 
 /* ---------- счёт повторений ---------- */
 function repStep(J,t){
@@ -438,7 +476,7 @@ function finishRep(){
   S.reps.push({n,score,vals,peak,ecc});S.st='rest';S.w=newWin();viewRep=null;
   const worst=vals.findIndex(x=>x.s==='bad'),mid=vals.findIndex(x=>x.s==='warn'),fi=worst>=0?worst:mid;
   const sc=$('#score');sc.textContent='Повтор '+n+' · '+score;sc.classList.add('on');setTimeout(()=>sc.classList.remove('on'),2500);
-  if(fi>=0){toast(ex.checks[fi].tip,worst>=0?'bad':'');say(n+'. '+ex.checks[fi].tip,1)}else{toast('Чисто! '+score+'/100','good');say(String(n),1)}
+  if(fi>=0){toast(ex.checks[fi].tip,worst>=0?'bad':'');say(n+'. '+ex.checks[fi].tip,1)}else{toast('Чисто! '+score+'/100','good');say(n+', отлично',1)}
   const f=S.reps[0].peak;if(n>2&&f>0&&peak/f<.75)setTimeout(()=>{toast('Скорость упала больше чем на 25% — близко к отказу','bad');say('Скорость падает, близко к отказу',1)},1600);
   renderChecks();renderSet();
 }
@@ -531,6 +569,7 @@ function renderMe(){
   <div class="wk">${dts.map((d,i)=>`<div><i style="height:${byDay[i]/mx*100}%"></i><span>${SD[d.getDay()]}</span></div>`).join('')}</div>
   <h3>План недели</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Упражнение, подходы, повторения (для планки — секунды).</div>${planH}
   <h3>История</h3><div class="hl">${hist}</div>
+  <h3>Настройки</h3><div class="fld"><label>Расчёт углов<select id="pA3d"><option value="1"${use3d?' selected':''}>3D (меньше зависит от ракурса)</option><option value="0"${use3d?'':' selected'}>2D (по картинке)</option></select></label></div>
   <h3>Данные</h3><div class="sub" style="white-space:normal;margin-bottom:8px">Всё хранится только в этом браузере на этом устройстве. Если очистишь браузер, история пропадёт, поэтому иногда делай экспорт.</div>
   <div style="display:flex;gap:8px"><button class="btn" data-act="export" style="flex:1">Экспорт</button><button class="btn" data-act="import" style="flex:1">Импорт</button></div>
   <button class="close" data-act="close">Закрыть</button>`;
@@ -553,6 +592,7 @@ $('#me').addEventListener('click',e=>{
     const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));l.download='trainer-'+dkey()+'.json';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),2000);return}
   if(a==='import'){$('#impF').click()}
 });
+$('#me').addEventListener('change',e=>{if(e.target.id==='pA3d'){use3d=e.target.value==='1';store.set('a3d',use3d);sm3={};toast(use3d?'Углы: 3D':'Углы: 2D','good')}});
 $('#impF').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const o=JSON.parse(await f.text());
     if(!o||typeof o!=='object'||Array.isArray(o))throw 0;
